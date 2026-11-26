@@ -14,9 +14,9 @@ def gui():
     import tkinter as tk
     from tkinter import ttk, filedialog, messagebox
     root = tk.Tk()
-    root.title("MusicAMO | DesarrollAMO")
-    root.geometry("900x680")
-    root.minsize(650, 480)
+    root.title("MusicAMO " + core.VERSION + " | DesarrollAMO")
+    root.geometry("940x780")
+    root.minsize(760, 610)
     root.configure(bg="#152332")
     style = ttk.Style(root)
     style.theme_use("clam")
@@ -27,6 +27,18 @@ def gui():
     tk.Label(root, text="Tu biblioteca MP3 local  |  DesarrollAMO", fg="#b6d5df", bg="#152332").pack(anchor="w", padx=19, pady=(0,10))
     frame = ttk.Frame(root, padding=12)
     frame.pack(fill="both", expand=True, padx=12, pady=(0,12))
+    deps = ttk.LabelFrame(frame, text="Estado del sistema", padding=7)
+    deps.pack(fill="x", pady=(0,7))
+    dep_labels = {}
+    for col, name in enumerate(("yt-dlp", "ffmpeg", "ffprobe", "JavaScript")):
+        lbl = tk.Label(deps, text=name + ": verificando...", fg="#64748b", bg="#dcdad5", anchor="w", font=("Segoe UI",9))
+        lbl.grid(row=0,column=col,sticky="ew",padx=4)
+        deps.columnconfigure(col,weight=1)
+        dep_labels[name] = lbl
+    dep_info = tk.StringVar(value="Comprobando dependencias...")
+    ttk.Label(deps,textvariable=dep_info).grid(row=1,column=0,columnspan=3,sticky="w",padx=4)
+    updatebutton = ttk.Button(deps,text="Actualizar / reparar")
+    updatebutton.grid(row=1,column=3,sticky="e")
     ttk.Label(frame, text="Pegá los enlaces de YouTube (uno por línea). Solo contenido autorizado.").pack(anchor="w")
     editor = tk.Text(frame, height=5, wrap="none", font=("Consolas",10))
     editor.pack(fill="x", pady=5)
@@ -90,6 +102,29 @@ def gui():
                 try: p.terminate()
                 except OSError: pass
         info.set("Cancelando...")
+    def show_deps(result):
+        for name, version in result.items():
+            lbl = dep_labels[name]
+            lbl.configure(text=("\u2713 " if version else "\u2717 ") + name + ("  " + version[:24] if version else "  Falta"), fg="#18733c" if version else "#b42318")
+        dep_info.set("Todas las herramientas responden" if all(result.values()) else "Faltan herramientas o no responden")
+    def check_deps(update=False):
+        if active["thread"] and active["thread"].is_alive():
+            return
+        updatebutton.configure(state="disabled")
+        startbutton.configure(state="disabled")
+        dep_info.set("Actualizando / reparando..." if update else "Comprobando...")
+        def work():
+            err = None
+            try:
+                if update:
+                    core.setup(lambda msg:events.put(("log",msg)),update=True)
+            except Exception as e:
+                err = str(e)
+                events.put(("log",err))
+            events.put(("deps",core.dependency_status(),err))
+            events.put(("done","Actualizacion finalizada" if update and not err else "Error: " + err if err else "Listo"))
+        active["thread"] = threading.Thread(target=work,daemon=True)
+        active["thread"].start()
     def start():
         if active["thread"] and active["thread"].is_alive():
             return
@@ -109,11 +144,13 @@ def gui():
             table.insert("","end",iid=str(i),values=(url,"Pendiente"))
         progress.configure(maximum=len(links),value=0)
         startbutton.configure(state="disabled")
+        updatebutton.configure(state="disabled")
         stopbutton.configure(state="normal")
         info.set("Preparando dependencias...")
         def work():
             try:
                 failures = core.run_queue(links,folder,lambda s:events.put(("log",s)),lambda i,s:events.put(("status",i,s)),stop.is_set,proc)
+                events.put(("deps",core.dependency_status(),None))
                 events.put(("done","Cancelado" if stop.is_set() else "Finalizado: "+str(failures)+" enlace(s) con error"))
             except Exception as e:
                 events.put(("log",str(e)))
@@ -133,15 +170,19 @@ def gui():
                 logs.insert("end",e[1]+"\n")
                 logs.see("end")
                 logs.configure(state="disabled")
+            elif e[0]=="deps":
+                show_deps(e[1])
+                if e[2]: dep_info.set("Actualizacion incompleta: revisa el registro")
             elif e[0]=="status":
                 table.set(str(e[1]),"state",e[2])
-                if e[2] in ("Ya existe","Finalizado","Error","Cancelado"):
+                if e[2] in ("Ya existe","Finalizado","Error","HTTP 403","Cancelado"):
                     progress.configure(value=float(progress["value"])+1)
                 info.set(e[2])
             else:
                 info.set(e[1])
                 startbutton.configure(state="normal")
                 stopbutton.configure(state="disabled")
+                updatebutton.configure(state="normal")
         root.after(100,drain)
     def close():
         if active["thread"] and active["thread"].is_alive():
@@ -150,7 +191,9 @@ def gui():
             cancel()
         root.destroy()
     root.protocol("WM_DELETE_WINDOW",close)
+    updatebutton.configure(command=lambda:check_deps(True))
     root.after(100,drain)
+    root.after(150,check_deps)
     root.mainloop()
 
 if __name__=="__main__":

@@ -3,7 +3,7 @@ import os, re, sys, shutil, subprocess, tempfile, json, hashlib, urllib.request,
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs, quote
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 ROOT = (Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "MusicAMO") if os.name == "nt" else Path.home() / "Music" / "MusicAMO"
 LINKS = ROOT / "linksmusica.txt"
 DEFAULT_OUTPUT = ROOT / "MP3"
@@ -105,11 +105,46 @@ def extract_tools(zpath, names):
                 shutil.copyfileobj(src, dst)
             tmp.replace(TOOLS / name)
 
-def setup(log):
-    missing = [n for n in ("yt-dlp", "ffmpeg", "ffprobe", "deno") if not local_tool(n)]
-    if "deno" in missing and local_tool("node"):
+def tool_version(name):
+    path = local_tool(name)
+    if not path:
+        return None
+    try:
+        opts = {"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace", "timeout": 15}
+        if os.name == "nt":
+            opts["creationflags"] = subprocess.CREATE_NO_WINDOW
+        r = subprocess.run([path, "-version" if name in ("ffmpeg", "ffprobe") else "--version"], **opts)
+        if r.returncode == 0:
+            lines = (r.stdout or r.stderr).splitlines()
+            if lines:
+                line = lines[0]
+                return line.split()[2] if name in ("ffmpeg", "ffprobe") else line.strip()
+    except (OSError, subprocess.SubprocessError, IndexError):
+        pass
+    return None
+
+def dependency_status():
+    result = {n: tool_version(n) for n in ("yt-dlp", "ffmpeg", "ffprobe")}
+    d = tool_version("deno")
+    node = None if d else tool_version("node")
+    result["JavaScript"] = ("Deno " + d) if d else ("Node " + node) if node else None
+    return result
+
+def setup(log, update=False):
+    missing = [n for n in ("yt-dlp", "ffmpeg", "ffprobe", "deno") if not tool_version(n)]
+    if "deno" in missing and tool_version("node"):
         missing.remove("deno")
+    if update and os.name == "nt" and "yt-dlp" not in missing:
+        with request("https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest") as r:
+            latest = json.load(r)["tag_name"]
+        current = tool_version("yt-dlp")
+        if current != latest:
+            missing.append("yt-dlp")
+            log("Actualizando yt-dlp: " + str(current) + " -> " + latest)
+        else:
+            log("yt-dlp ya esta actualizado: " + latest)
     if not missing:
+        log("Dependencias disponibles.")
         return
     if os.name != "nt":
         raise RuntimeError("Faltan: " + ", ".join(missing) + ". Ejecuta instalar.sh o instala las dependencias.")
@@ -139,11 +174,13 @@ def setup(log):
             f = t / "deno.zip"
             asset("denoland/deno", "deno-x86_64-pc-windows-msvc.zip", f, log)
             extract_tools(f, ["deno.exe"])
+    if not all(dependency_status().values()):
+        raise RuntimeError("Hay dependencias que no responden. Revisa el registro.")
     log("Dependencias disponibles.")
 
 def command(url, folder, archive):
     yt, ff = (local_tool(n) for n in ("yt-dlp", "ffmpeg"))
-    runtime = ("deno:" + local_tool("deno")) if local_tool("deno") else ("node:" + local_tool("node"))
+    runtime = ("deno:" + local_tool("deno")) if tool_version("deno") else ("node:" + local_tool("node"))
     return [yt, "--ignore-config", "--no-colors", "--newline", "--no-overwrites",
             "--download-archive", str(archive), "--windows-filenames",
             "--ffmpeg-location", str(Path(ff).parent), "--js-runtimes", runtime,
@@ -174,11 +211,14 @@ def run_queue(links, folder, log=print, status=lambda i,s:None, stopped=lambda:F
             opts["creationflags"] = subprocess.CREATE_NO_WINDOW
         p = subprocess.Popen(command(url, folder, archive), **opts)
         on_process(p)
+        denied = False
         try:
             if stopped() and p.poll() is None:
                 p.terminate()
             for line in p.stdout:
                 log(line.rstrip())
+                if "HTTP Error 403" in line or "403 Forbidden" in line:
+                    denied = True
             rc = p.wait()
         finally:
             on_process(None)
@@ -187,6 +227,8 @@ def run_queue(links, folder, log=print, status=lambda i,s:None, stopped=lambda:F
             break
         _, ids = archive_from_disk(folder)
         ok = rc == 0 and (not vid or vid in ids)
-        status(i, "Finalizado" if ok else "Error")
+        if denied and not ok:
+            log("YouTube rechazo la descarga (403). Comprueba las actualizaciones. Si persiste, el origen no permite descargar este enlace.")
+        status(i, "Finalizado" if ok else "HTTP 403" if denied else "Error")
         failures += not ok
     return failures
