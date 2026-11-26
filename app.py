@@ -348,15 +348,42 @@ def gui():
     logs.pack(fill="x",expand=False)
     events, stop = queue.Queue(), threading.Event()
     bridge_server=[None]
-    def extension_setup():
+    def ensure_bridge():
+        if bridge_server[0] is None: bridge_server[0]=extras.bridge()
+    def extension_setup(browser="Chrome"):
         try:
             folder=extras.install_extension()
-            if bridge_server[0] is None: bridge_server[0]=extras.bridge()
-            root.clipboard_clear(); root.clipboard_append(extras.token())
-            if os.name=="nt": os.startfile(folder)
-            messagebox.showinfo("Extension MusicAMO","Codigo de vinculacion copiado.\nEn Chrome o Edge, abre chrome://extensions o edge://extensions, activa modo desarrollador y Cargar descomprimida. Selecciona:\n"+str(folder)+"\nAbre opciones de MusicAMO y pega el codigo. Deja MusicAMO abierto.",parent=root)
+            ensure_bridge()
+            root.clipboard_clear(); root.clipboard_append(str(folder))
+            if os.name=="nt":
+                name="chrome.exe" if browser=="Chrome" else "msedge.exe"
+                candidates=[Path(os.environ.get("ProgramFiles",""))/("Google/Chrome/Application" if browser=="Chrome" else "Microsoft/Edge/Application")/name,
+                            Path(os.environ.get("ProgramFiles(x86)",""))/("Google/Chrome/Application" if browser=="Chrome" else "Microsoft/Edge/Application")/name,
+                            Path(os.environ.get("LOCALAPPDATA",""))/("Google/Chrome/Application" if browser=="Chrome" else "Microsoft/Edge/Application")/name]
+                exe=shutil.which(name) or next((str(x) for x in candidates if x.is_file()),None)
+                if exe: subprocess.Popen([exe,("chrome" if browser=="Chrome" else "edge")+"://extensions/"])
+                else: raise RuntimeError(browser+" no encontrado. Ruta copiada: "+str(folder))
+            else: webbrowser.open("chrome://extensions/")
+            info.set("Extension preparada; ruta copiada. Vinculacion automatica.")
+            win=tk.Toplevel(root); win.title("Instalar MusicAMO en "+browser); win.geometry("580x280"); win.configure(bg=panel)
+            ttk.Label(win,text="MusicAMO | Extension",font=("Segoe UI",16,"bold")).pack(pady=(16,8))
+            ttk.Label(win,text="1. Activa Modo desarrollador en la pagina de extensiones.\n2. Pulsa Cargar descomprimida (o Recargar si ya esta instalada).\n3. Pega la ruta copiada y selecciona la carpeta.\nNo necesitas ningun codigo. MusicAMO debe estar abierto.",justify="left",wraplength=540).pack(padx=16,pady=6)
+            entry=ttk.Entry(win,width=75); entry.insert(0,str(folder)); entry.configure(state="readonly"); entry.pack(padx=16,pady=7)
+            def copy_path(): root.clipboard_clear(); root.clipboard_append(str(folder))
+            ttk.Button(win,text="Copiar ruta",command=copy_path).pack(pady=4)
         except Exception as e: messagebox.showerror("Extension",str(e),parent=root)
-    extbutton.configure(command=extension_setup)
+    def extension_menu():
+        win=tk.Toplevel(root);win.title("Agregar extension");win.geometry("360x170");win.configure(bg=panel)
+        ttk.Label(win,text="Selecciona tu navegador",font=("Segoe UI",13,"bold")).pack(pady=12)
+        for name in ("Chrome","Edge"):
+            ttk.Button(win,text="Abrir "+name+" | Instalar / reparar",command=lambda n=name:(win.destroy(),extension_setup(n))).pack(fill="x",padx=22,pady=4)
+    extbutton.configure(text="Agregar extension al navegador",command=extension_menu)
+    if extras.data("extension/manifest.json").exists():
+        try:
+            extras.install_extension()
+            ensure_bridge()
+        except OSError as e:
+            events.put(("log","Extension: "+str(e)))
     def update_app(manual=False):
         def task():
             try:

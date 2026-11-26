@@ -3,11 +3,11 @@ import os, sys, shutil, subprocess
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, messagebox
-VERSION="1.3.0"
+VERSION="1.3.1"
 BASE=Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"MusicAMO"
 TARGET=BASE/"app"/"MusicAMO.exe"
 def payload():
-    return Path(getattr(sys,"_MEIPASS",Path(__file__).parent))/"payload"/"MusicAMO-1.3.exe"
+    return Path(getattr(sys,"_MEIPASS",Path(__file__).parent))/"payload"/"MusicAMO-1.3.1.exe"
 def install(target=TARGET):
     source=payload()
     if not source.is_file(): raise RuntimeError("Instalador incompleto.")

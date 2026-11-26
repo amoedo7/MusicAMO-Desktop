@@ -4,7 +4,7 @@ import core,extras
 from unittest.mock import patch
 with tempfile.TemporaryDirectory() as td:
     p=Path(td)
-    with patch.object(core,"ROOT",p):
+    with patch.object(core,"ROOT",p), patch.object(extras,"PORT",0):
         a=p/"first [abcdefghijk].mp3"; a.write_bytes(b"test file")
         b=p/"second.mp3"; b.write_bytes(a.read_bytes())
         assert len(extras.duplicates(p))==1
@@ -16,18 +16,25 @@ with tempfile.TemporaryDirectory() as td:
         assert extras.export([remaining],p/"usb")== (1,0)
         assert extras.export([remaining],p/"usb")== (0,1)
         extras.history("https://youtu.be/abcdefghijk","Finalizado"); assert extras.history_rows()[0]["state"]=="Finalizado"
+        folder=extras.install_extension()
+        assert json.loads((folder/"pairing.json").read_text())["token"]==extras.token()
         server=extras.bridge()
         try:
             def post(token,origin=None):
                 h={"Content-Type":"application/json","X-MusicAMO-Token":token}
                 if origin:h["Origin"]=origin
-                r=urllib.request.Request("http://127.0.0.1:18763/add",data=json.dumps({"url":"https://youtu.be/abcdefghijk"}).encode(),headers=h)
+                r=urllib.request.Request(f"http://127.0.0.1:{server.server_port}/add",data=json.dumps({"url":"https://youtu.be/abcdefghijk"}).encode(),headers=h)
                 try:
                     with urllib.request.urlopen(r,timeout=3) as x:return x.status
                 except urllib.error.HTTPError as e:return e.code
             assert post("bad")==403
             assert post(extras.token(),"https://evil.example")==403
             assert post(extras.token(),"chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")==200
+            status=urllib.request.Request(f"http://127.0.0.1:{server.server_port}/status",data=b"{}",headers={"X-MusicAMO-Token":extras.token(),"Origin":"chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
+            with urllib.request.urlopen(status,timeout=3) as resp:
+                assert resp.status==200 and resp.headers["Access-Control-Allow-Origin"]=="chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            preflight=urllib.request.Request(f"http://127.0.0.1:{server.server_port}/add",method="OPTIONS",headers={"Origin":"chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
+            with urllib.request.urlopen(preflight,timeout=3) as resp: assert resp.status==204
             assert extras.INBOX.get_nowait()=="https://www.youtube.com/watch?v=abcdefghijk"
         finally: server.shutdown(); server.server_close()
 print("PASS history playlists export duplicates bridge authentication")

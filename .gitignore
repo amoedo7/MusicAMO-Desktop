@@ -8,3 +8,5 @@ linksmusica.txt
 *.part
 
 .builddeps/
+
+extension/pairing.json

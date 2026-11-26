@@ -90,12 +90,34 @@ def bridge():
     secret=token()
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args): pass
+        def valid_origin(self):
+            origin=self.headers.get("Origin","")
+            return not origin or bool(re.fullmatch(r"chrome-extension://[a-p]{32}",origin))
+        def cors(self):
+            origin=self.headers.get("Origin","")
+            if origin and self.valid_origin():
+                self.send_header("Access-Control-Allow-Origin",origin)
+                self.send_header("Vary","Origin")
+        def do_OPTIONS(self):
+            if not self.valid_origin() or not self.headers.get("Origin"):
+                self.send_error(403); return
+            self.send_response(204)
+            self.cors()
+            self.send_header("Access-Control-Allow-Methods","POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers","Content-Type, X-MusicAMO-Token")
+            self.send_header("Access-Control-Allow-Private-Network","true")
+            self.end_headers()
+        def reply(self,code,msg):
+            self.send_response(code); self.cors()
+            self.send_header("Content-Type","text/plain; charset=utf-8")
+            self.end_headers(); self.wfile.write(msg.encode("utf-8"))
         def do_POST(self):
             origin=self.headers.get("Origin","")
-            if origin and not origin.startswith(("chrome-extension://","moz-extension://")):
+            if not self.valid_origin():
                 self.send_error(403); return
-            if self.path!="/add" or not hmac.compare_digest(self.headers.get("X-MusicAMO-Token",""),secret):
-                self.send_error(403); return
+            if self.path not in ("/add","/status") or not hmac.compare_digest(self.headers.get("X-MusicAMO-Token",""),secret):
+                self.reply(403,"Vinculacion no valida"); return
+            if self.path=="/status": self.reply(200,"MusicAMO conectado"); return
             try:
                 size=int(self.headers.get("Content-Length","0"))
                 if not 0<size<4096: raise ValueError()
@@ -103,14 +125,24 @@ def bridge():
                 url=core.normalize(payload["url"])
                 INBOX.put_nowait(url)
             except (ValueError,KeyError,TypeError,queue.Full):
-                self.send_error(400);return
-            self.send_response(200); self.end_headers();self.wfile.write(b'OK')
-    server=ThreadingHTTPServer(("127.0.0.1",PORT),Handler)
+                self.reply(400,"Enlace invalido o cola llena");return
+            self.reply(200,"OK")
+    class LocalServer(ThreadingHTTPServer):
+        allow_reuse_address=False
+        def server_bind(self):
+            import socket
+            if hasattr(socket,"SO_EXCLUSIVEADDRUSE"):
+                self.socket.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+            super().server_bind()
+    server=LocalServer(("127.0.0.1",PORT),Handler)
     threading.Thread(target=server.serve_forever,daemon=True).start()
     return server
 def install_extension():
     dest=data("extension"); dest.mkdir(exist_ok=True)
     shutil.copytree(resource("extension"),dest,dirs_exist_ok=True)
+    # Per-device pairing, never part of source or release. Only the extension worker reads it.
+    config=dest/"pairing.json"
+    tmp=config.with_suffix(".tmp"); tmp.write_text(json.dumps({"token":token()}),encoding="utf-8"); tmp.replace(config)
     return dest
 def check_update():
     with core.request("https://api.github.com/repos/"+REPO+"/releases/latest") as r: obj=json.load(r)
