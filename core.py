@@ -3,7 +3,7 @@ import os, re, sys, shutil, subprocess, tempfile, json, hashlib, urllib.request,
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs, quote
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 ROOT = (Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "MusicAMO") if os.name == "nt" else Path.home() / "Music" / "MusicAMO"
 LINKS = ROOT / "linksmusica.txt"
 DEFAULT_OUTPUT = ROOT / "MP3"
@@ -110,7 +110,7 @@ def tool_version(name):
     if not path:
         return None
     try:
-        opts = {"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace", "timeout": 15}
+        opts = {"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace", "timeout": 35}
         if os.name == "nt":
             opts["creationflags"] = subprocess.CREATE_NO_WINDOW
         r = subprocess.run([path, "-version" if name in ("ffmpeg", "ffprobe") else "--version"], **opts)
@@ -178,16 +178,18 @@ def setup(log, update=False):
         raise RuntimeError("Hay dependencias que no responden. Revisa el registro.")
     log("Dependencias disponibles.")
 
-def command(url, folder, archive):
+def command(url, folder, archive, quality="192K"):
     yt, ff = (local_tool(n) for n in ("yt-dlp", "ffmpeg"))
     runtime = ("deno:" + local_tool("deno")) if tool_version("deno") else ("node:" + local_tool("node"))
     return [yt, "--ignore-config", "--no-colors", "--newline", "--no-overwrites",
             "--download-archive", str(archive), "--windows-filenames",
             "--ffmpeg-location", str(Path(ff).parent), "--js-runtimes", runtime,
-            "-x", "--audio-format", "mp3", "--audio-quality", "192K", "--embed-metadata",
+            "-x", "--audio-format", "mp3", "--audio-quality", quality, "--embed-metadata", "--embed-thumbnail", "--convert-thumbnails", "jpg",
             "-o", str(folder / "%(title).100s [%(id)s].%(ext)s"), "--", url]
 
-def run_queue(links, folder, log=print, status=lambda i,s:None, stopped=lambda:False, on_process=lambda p:None):
+def run_queue(links, folder, log=print, status=lambda i,s:None, stopped=lambda:False, on_process=lambda p:None, quality="192K"):
+    from extras import history
+    if quality not in ("128K","192K","256K","320K"): raise ValueError("Calidad invalida")
     archive, ids = archive_from_disk(folder)
     ready = False
     failures = 0
@@ -197,10 +199,15 @@ def run_queue(links, folder, log=print, status=lambda i,s:None, stopped=lambda:F
         vid = parse_qs(urlsplit(url).query).get("v", [""])[0]
         if vid in ids:
             status(i, "Ya existe")
+            history(url,"Ya existe")
             log("Omitido: " + url)
             continue
         if not ready:
-            setup(log)
+            try:
+                setup(log,update=True)
+            except Exception as e:
+                log("Actualizacion: "+str(e))
+                setup(log)
             ready = True
         if stopped():
             break
@@ -209,7 +216,7 @@ def run_queue(links, folder, log=print, status=lambda i,s:None, stopped=lambda:F
         opts = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True, "encoding": "utf-8", "errors": "replace"}
         if os.name == "nt":
             opts["creationflags"] = subprocess.CREATE_NO_WINDOW
-        p = subprocess.Popen(command(url, folder, archive), **opts)
+        p = subprocess.Popen(command(url, folder, archive, quality), **opts)
         on_process(p)
         denied = False
         try:
@@ -224,11 +231,13 @@ def run_queue(links, folder, log=print, status=lambda i,s:None, stopped=lambda:F
             on_process(None)
         if stopped():
             status(i, "Cancelado")
+            history(url,"Cancelado")
             break
         _, ids = archive_from_disk(folder)
         ok = rc == 0 and (not vid or vid in ids)
         if denied and not ok:
             log("YouTube rechazo la descarga (403). Comprueba las actualizaciones. Si persiste, el origen no permite descargar este enlace.")
         status(i, "Finalizado" if ok else "HTTP 403" if denied else "Error")
+        history(url,"Finalizado" if ok else "HTTP 403" if denied else "Error")
         failures += not ok
     return failures

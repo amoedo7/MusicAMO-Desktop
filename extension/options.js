@@ -1,0 +1,1 @@
+const t=document.getElementById("token");chrome.storage.local.get("token").then(x=>t.value=x.token||"");document.getElementById("save").onclick=async()=>{await chrome.storage.local.set({token:t.value.trim()});document.getElementById("status").textContent="Guardado. Abre MusicAMO y agrega un video.";};

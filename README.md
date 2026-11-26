@@ -1,27 +1,34 @@
-# MusicAMO Desktop
+# MusicAMO 1.3 — DesarrollAMO
 
-Aplicación independiente de DesarrollAMO para descargar y convertir a MP3 contenido de YouTube propio, libre o autorizado. Sin cuentas ni servidores propios.
+Gestor local de descargas MP3 para contenido propio, libre o autorizado.
 
-## Windows 10/11 x64
+## Windows x64
 
-Descargá MusicAMO.exe desde Releases, abrilo y pegá un enlace por línea o importá linksmusica.txt. Elegí la carpeta MP3 y pulsá Descargar MP3. En el primer uso instala yt-dlp, FFmpeg/FFprobe y Deno en tu carpeta personal; requiere internet. La biblioteca predeterminada se guarda en %LOCALAPPDATA%/MusicAMO/MP3 y la lista en %LOCALAPPDATA%/MusicAMO/linksmusica.txt. Las descargas de herramientas se verifican con SHA256 publicado por GitHub. El ejecutable no está firmado digitalmente.
+Abre installerMusicamo.exe e instala MusicAMO en tu cuenta de Windows. No requiere administrador ni Python instalado. Si quieres evitar instalarlo, usa MusicAMO-1.3.exe. La instalacion conserva archivos, listas e historial. El ejecutable no esta firmado digitalmente.
 
-## Linux/macOS/Termux (experimental)
+Los datos se guardan en %LOCALAPPDATA%/MusicAMO. Selecciona otra carpeta MP3 si lo deseas. En el primer uso, Actualizar / reparar instala las dependencias faltantes y actualiza yt-dlp desde sus releases oficiales comprobando SHA256. El panel muestra versiones que responden, no garantiza que cada enlace sea descargable.
 
-Descargá el código, ejecutá bash instalar.sh y luego bash musicamo.sh --cli. En escritorio con Tkinter podés ejecutar bash musicamo.sh sin --cli. Por defecto se usa ~/Music/MusicAMO/linksmusica.txt y ~/Music/MusicAMO/MP3. Para Termux, puede requerirse termux-setup-storage y seleccionar --output ~/storage/music/MusicAMO. Node.js es alternativa a Deno.
+## Uso
+- Pega, arrastra o importa enlaces TXT; descarga el contenido autorizado y elige 128, 192, 256 o 320 kbps (solo nuevas descargas).
+- Los MP3 nuevos incluyen metadatos y portada si el origen la ofrece. Los dispositivos antiguos pueden ignorarla.
+- Reproduce desde Descargas o Biblioteca MP3, usa pausa, avance y volumen.
+- Guarda favoritos y playlists; selecciona una playlist para exportarla a un USB.
+- Limpiar duplicados compara SHA256 y mueve las copias exactas a Duplicados-recuperables tras confirmacion; nunca borra automaticamente.
+- El historial registra resultados de nuevos trabajos locales.
 
-## Reproductor y biblioteca
+## Extension Chrome / Edge (experimental)
+Pulsa Extension navegador en MusicAMO. Abre chrome://extensions o edge://extensions, habilita modo desarrollador y carga la carpeta extension que abre MusicAMO. En Opciones de la extension pega el codigo copiado. Con MusicAMO abierto y el puente activado mediante su boton, pulsa el icono de la extension en YouTube o + MusicAMO si aparece junto a los controles. No solicita cookies, cuentas ni historial general. Solo recibe enlaces YouTube mediante 127.0.0.1 y token privado. No se distribuye mediante Chrome Web Store por ahora.
 
-Selecciona un archivo descargado en Descargas o Biblioteca MP3 y pulsa Reproducir. Incluye pausa, avance y volumen. En Linux/macOS, para la interfaz grafica instala pygame-ce en el entorno virtual (pip install pygame-ce). La CLI no necesita pygame. El reproductor de Windows incluye pygame-ce (LGPL), SDL y sus dependencias. Codigo fuente de pygame-ce: https://github.com/pygame-community/pygame-ce/tree/2.5.8 .
+## Actualizaciones
+Al abrir, MusicAMO consulta el ultimo release de amoedo7/MusicAMO-Desktop. Si existe una version superior con instalador y digest SHA256 de GitHub, ofrece descargarla e instalarla tras confirmacion. Hasta que se publique un release, no hay canal remoto disponible. La reparacion de yt-dlp funciona independientemente.
 
-## Biblioteca
+## Linux / macOS / Termux
+CLI experimental: bash instalar.sh; bash musicamo.sh --cli --quality 192K. Para GUI en escritorio instala pygame-ce y tkinterdnd2 en el entorno virtual; requiere Tk y plataforma compatible. No se verifico en estos sistemas.
 
-Se guardan MP3 con el ID de YouTube en el nombre para reconocer archivos existentes, incluso si cambia el título. Si borrás un MP3, se vuelve a descargar al procesar su enlace. No renombres el sufijo [ID]. Las listas y los archivos quedan localmente. No incluye torrents ni música. No utiliza cookies del navegador.
-
-## Código y pruebas
-
+## Desarrollo y dependencias
 python -m unittest -v test_core
-python -m pip install --target .builddeps pygame-ce==2.5.8
-python -m PyInstaller --onefile --windowed --paths .builddeps --collect-all pygame --name MusicAMO app.py
+python -m pip install --target .builddeps pygame-ce==2.5.8 tkinterdnd2==0.7.0
+python -m PyInstaller --onefile --windowed --paths .builddeps --collect-all pygame --collect-all tkinterdnd2 --add-data "assets;assets" --add-data "extension;extension" --icon assets/icon.ico --name MusicAMO-1.3 app.py
+python -m PyInstaller --onefile --windowed --add-data "dist/MusicAMO-1.3.exe;payload" --icon assets/icon.ico --name installerMusicamo installer.py
 
-Dependencias externas: yt-dlp, FFmpeg, Deno o Node.js. Sus licencias respectivas se aplican. Usar respetando los derechos de autor y las condiciones de los sitios de origen.
+Dependencias externas: yt-dlp, FFmpeg, Node.js/Deno; pygame-ce (LGPL), SDL, tkinterdnd2 (MIT). Consulta sus licencias y fuentes oficiales: https://github.com/pygame-community/pygame-ce , https://github.com/Eliav2/tkinterdnd2 , https://github.com/yt-dlp/yt-dlp . Distribucion publica pendiente de revisar obligaciones de redistribucion. Respeta los derechos de autor y condiciones de origen.
