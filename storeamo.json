@@ -1,0 +1,36 @@
+{
+  "schema": "storeamo.app.v1",
+  "id": "musicamo",
+  "name": "MusicAMO",
+  "tagline": "Tu biblioteca musical local, en Windows y Android.",
+  "description": "Gestor de enlaces autorizados, biblioteca MP3, reproducción local, historial y playlists. Android en desarrollo y pendiente de pruebas en dispositivo.",
+  "category": "Multimedia",
+  "audience": "public",
+  "featured": false,
+  "status": "development",
+  "supported_platforms": [
+    "windows",
+    "android"
+  ],
+  "source": {
+    "visibility": "public",
+    "repository": "amoedo7/MusicAMO-Desktop"
+  },
+  "distribution": {
+    "repository": "amoedo7/MusicAMO-Desktop",
+    "mode": "github-release"
+  },
+  "store": {
+    "homepage": "https://desarrollamo.com.ar",
+    "screenshots": []
+  },
+  "verification": {
+    "policy": "storeamo-default-v1",
+    "required_checks": [
+      "integrity",
+      "application-id",
+      "signature",
+      "smoke-test"
+    ]
+  }
+}
