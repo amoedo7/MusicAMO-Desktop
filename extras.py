@@ -2,6 +2,7 @@
 import json, os, sys, time, secrets, hmac, shutil, hashlib, subprocess, threading, re, queue, platform
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from concurrent.futures import Future, TimeoutError
 import core
 LOCK=threading.RLock()
 INBOX=queue.Queue(maxsize=100)
@@ -86,7 +87,30 @@ def token():
     with LOCK:
         if not p.exists(): p.write_text(secrets.token_urlsafe(32),encoding="ascii")
         return p.read_text(encoding="ascii").strip()
-def bridge():
+BROWSER_REQUESTS=queue.Queue(maxsize=100)
+def link_state(url,text,folder):
+    url=core.normalize(url)
+    vid=core.parse_qs(core.urlsplit(url).query).get("v",[""])[0]
+    if vid:
+        for directory in {Path(folder),core.DEFAULT_OUTPUT}:
+            try:
+                if any(p.is_file() and p.stat().st_size>0 and key(p)==vid for p in directory.glob("*.mp3")):
+                    return "downloaded"
+            except OSError:
+                pass
+    links,_=core.parse_links(text)
+    return "queued" if url in links else "missing"
+
+def browser_request(action,url):
+    future=Future()
+    BROWSER_REQUESTS.put_nowait((action,url,future))
+    try:
+        return future.result(timeout=4)
+    except TimeoutError:
+        future.cancel()
+        raise RuntimeError("MusicAMO ocupado; intenta nuevamente")
+
+def bridge(handler=None):
     secret=token()
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args): pass
@@ -115,7 +139,7 @@ def bridge():
             origin=self.headers.get("Origin","")
             if not self.valid_origin():
                 self.send_error(403); return
-            if self.path not in ("/add","/status") or not hmac.compare_digest(self.headers.get("X-MusicAMO-Token",""),secret):
+            if self.path not in ("/add","/status","/contains") or not hmac.compare_digest(self.headers.get("X-MusicAMO-Token",""),secret):
                 self.reply(403,"Vinculacion no valida"); return
             if self.path=="/status": self.reply(200,"MusicAMO conectado"); return
             try:
@@ -123,10 +147,17 @@ def bridge():
                 if not 0<size<4096: raise ValueError()
                 payload=json.loads(self.rfile.read(size))
                 url=core.normalize(payload["url"])
-                INBOX.put_nowait(url)
+                if handler is not None:
+                    state=handler("add" if self.path=="/add" else "contains",url)
+                elif self.path=="/add":
+                    INBOX.put_nowait(url); state="queued"
+                else:
+                    state="missing"
             except (ValueError,KeyError,TypeError,queue.Full):
                 self.reply(400,"Enlace invalido o cola llena");return
-            self.reply(200,"OK")
+            except (RuntimeError,OSError):
+                self.reply(503,"MusicAMO ocupado; intenta nuevamente");return
+            self.reply(200,state)
     class LocalServer(ThreadingHTTPServer):
         allow_reuse_address=False
         def server_bind(self):

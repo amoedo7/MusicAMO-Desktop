@@ -133,7 +133,7 @@ def gui():
     bar = ttk.Frame(frame)
     bar.pack(fill="x", pady=6)
     def save():
-        core.LINKS.write_text(editor.get("1.0","end-1c")+"\n",encoding="utf-8")
+        tmp=core.LINKS.with_suffix(".tmp"); tmp.write_text(editor.get("1.0","end-1c")+"\n",encoding="utf-8"); tmp.replace(core.LINKS)
     def load():
         p = filedialog.askopenfilename(filetypes=[("Listas de texto","*.txt"),("Todos","*")])
         if p:
@@ -349,7 +349,7 @@ def gui():
     events, stop = queue.Queue(), threading.Event()
     bridge_server=[None]
     def ensure_bridge():
-        if bridge_server[0] is None: bridge_server[0]=extras.bridge()
+        if bridge_server[0] is None: bridge_server[0]=extras.bridge(extras.browser_request)
     def extension_setup(browser="Chrome"):
         try:
             folder=extras.install_extension()
@@ -539,6 +539,22 @@ def gui():
                 stopbutton.configure(state="disabled")
                 updatebutton.configure(state="normal")
                 refresh_history()
+        for _ in range(50):
+            try: action,url,future=extras.BROWSER_REQUESTS.get_nowait()
+            except queue.Empty: break
+            if not future.set_running_or_notify_cancel(): continue
+            try:
+                state=extras.link_state(url,editor.get("1.0","end"),Path(output.get() or core.DEFAULT_OUTPUT))
+                if action=="add" and state=="missing":
+                    before=editor.get("1.0","end-1c")
+                    try: append_links(url)
+                    except Exception:
+                        editor.delete("1.0","end"); editor.insert("1.0",before)
+                        raise
+                    state=extras.link_state(url,editor.get("1.0","end"),Path(output.get() or core.DEFAULT_OUTPUT))
+                    info.set("Enlace recibido desde navegador")
+                future.set_result(state)
+            except Exception as ex: future.set_exception(RuntimeError(str(ex)))
         for _ in range(100):
             try: url=extras.INBOX.get_nowait()
             except queue.Empty: break
