@@ -1,4 +1,5 @@
-import argparse, os, sys, threading, queue, subprocess
+import argparse, os, sys, threading, queue, subprocess, re
+from player import Player, display_name
 from pathlib import Path
 import core
 
@@ -15,23 +16,42 @@ def gui():
     from tkinter import ttk, filedialog, messagebox
     root = tk.Tk()
     root.title("MusicAMO " + core.VERSION + " | DesarrollAMO")
-    root.geometry("940x780")
-    root.minsize(760, 610)
-    root.configure(bg="#152332")
+    root.geometry(f"{min(1060,root.winfo_screenwidth()-70)}x{min(850,root.winfo_screenheight()-100)}")
+    root.minsize(800, 650)
+    root.configure(bg="#101927")
     style = ttk.Style(root)
     style.theme_use("clam")
-    style.configure("TButton", padding=8)
-    style.configure("Treeview", rowheight=26)
+    bg, panel, field, ink, muted, accent = "#101927", "#182639", "#22344b", "#edf4ff", "#a8bad0", "#36d9a2"
+    style.configure(".", font=("Segoe UI",10))
+    style.configure(".", background=panel, foreground=ink, fieldbackground=field, bordercolor="#2b4059", lightcolor=panel, darkcolor=panel, troughcolor=field)
+    style.configure("TFrame",background=panel)
+    style.configure("TLabel",background=panel,foreground=ink)
+    style.configure("TLabelframe",background=panel,foreground=ink)
+    style.configure("TLabelframe.Label",background=panel,foreground=muted)
+    style.configure("TEntry",fieldbackground=field,foreground=ink,insertcolor=ink,padding=5)
+    style.configure("TButton",padding=(10,7),background=field,foreground=ink,borderwidth=0)
+    style.map("TButton",background=[("disabled",panel),("active","#35516f")],foreground=[("disabled","#65778c")])
+    style.configure("Accent.TButton",background=accent,foreground="#102b25",font=("Segoe UI",10,"bold"))
+    style.map("Accent.TButton",background=[("disabled","#354c49"),("active","#65e6b9")],foreground=[("disabled","#a8bad0")])
+    style.configure("Treeview",rowheight=30,background=field,fieldbackground=field,foreground=ink,borderwidth=0)
+    style.configure("Treeview.Heading",background=panel,foreground=muted,padding=6)
+    style.map("Treeview",background=[("selected","#315675")],foreground=[("selected","#ffffff")])
+    style.configure("TNotebook",background=panel,borderwidth=0)
+    style.configure("TNotebook.Tab",background=field,foreground=muted,padding=(15,6))
+    style.map("TNotebook.Tab",background=[("selected","#315675")],foreground=[("selected",ink)])
+    style.configure("Horizontal.TProgressbar",background=accent,troughcolor=field,borderwidth=0,lightcolor=accent,darkcolor=accent)
+    style.configure("Horizontal.TScale",background=panel,troughcolor=field)
+    
     style.configure("Header.TLabel", font=("Segoe UI", 22, "bold"), foreground="#ffffff", background="#152332")
-    ttk.Label(root, text="MusicAMO", style="Header.TLabel").pack(anchor="w", padx=18, pady=(12,0))
-    tk.Label(root, text="Tu biblioteca MP3 local  |  DesarrollAMO", fg="#b6d5df", bg="#152332").pack(anchor="w", padx=19, pady=(0,10))
+    tk.Label(root, text="MusicAMO", font=("Segoe UI",26,"bold"), fg="#edf4ff", bg=bg).pack(anchor="w", padx=18, pady=(8,0))
+    tk.Label(root, text="Tu biblioteca MP3 local  |  DesarrollAMO", fg="#b6d5df", bg=bg, font=("Segoe UI",10)).pack(anchor="w", padx=19, pady=(0,8))
     frame = ttk.Frame(root, padding=12)
     frame.pack(fill="both", expand=True, padx=12, pady=(0,12))
     deps = ttk.LabelFrame(frame, text="Estado del sistema", padding=7)
     deps.pack(fill="x", pady=(0,7))
     dep_labels = {}
     for col, name in enumerate(("yt-dlp", "ffmpeg", "ffprobe", "JavaScript")):
-        lbl = tk.Label(deps, text=name + ": verificando...", fg="#64748b", bg="#dcdad5", anchor="w", font=("Segoe UI",9))
+        lbl = tk.Label(deps, text=name + ": verificando...", fg=muted, bg=panel, anchor="w", font=("Segoe UI",9))
         lbl.grid(row=0,column=col,sticky="ew",padx=4)
         deps.columnconfigure(col,weight=1)
         dep_labels[name] = lbl
@@ -40,7 +60,7 @@ def gui():
     updatebutton = ttk.Button(deps,text="Actualizar / reparar")
     updatebutton.grid(row=1,column=3,sticky="e")
     ttk.Label(frame, text="Pegá los enlaces de YouTube (uno por línea). Solo contenido autorizado.").pack(anchor="w")
-    editor = tk.Text(frame, height=5, wrap="none", font=("Consolas",10))
+    editor = tk.Text(frame, height=3, wrap="none", font=("Consolas",10), bg=field, fg=ink, insertbackground=ink, relief="flat", padx=10, pady=6)
     editor.pack(fill="x", pady=5)
     editor.insert("1.0", core.LINKS.read_text(encoding="utf-8-sig"))
     output = tk.StringVar(value=str(core.DEFAULT_OUTPUT))
@@ -76,20 +96,137 @@ def gui():
     ttk.Button(bar,text="Importar TXT",command=load).pack(side="left",padx=2)
     ttk.Button(bar,text="Guardar lista",command=save).pack(side="left",padx=2)
     ttk.Button(bar,text="Abrir carpeta MP3",command=open_folder).pack(side="right",padx=2)
-    table = ttk.Treeview(frame,columns=("link","state"),show="headings",height=6)
+    tabs = ttk.Notebook(frame)
+    tabs.pack(fill="both",expand=True,pady=(4,2))
+    queue_tab, library_tab = ttk.Frame(tabs), ttk.Frame(tabs)
+    tabs.add(queue_tab,text="Descargas")
+    tabs.add(library_tab,text="Biblioteca MP3")
+    table = ttk.Treeview(queue_tab,columns=("link","state","pct"),show="headings",height=3)
     table.heading("link",text="Enlace")
     table.heading("state",text="Estado")
     table.column("link",width=510)
     table.column("state",width=120,stretch=False)
+    table.heading("pct",text="Progreso")
+    table.column("pct",width=90,stretch=False,anchor="center")
+    table.tag_configure("ok",foreground=accent)
+    table.tag_configure("bad",foreground="#ff8594")
+    table.tag_configure("busy",foreground="#85caff")
     table.pack(fill="both",expand=True)
+    library = ttk.Treeview(library_tab,columns=("title","size"),show="headings",height=3)
+    library.heading("title",text="Cancion")
+    library.heading("size",text="Tamano")
+    library.column("title",width=510)
+    library.column("size",width=105,stretch=False,anchor="e")
+    library.pack(fill="both",expand=True)
+    lib_paths = {}
+    lib_count = tk.StringVar(value="0 canciones")
+    libbar = ttk.Frame(library_tab)
+    libbar.pack(fill="x",pady=3)
+    ttk.Label(libbar,textvariable=lib_count).pack(side="left")
+    player = Player()
+    def refresh_library():
+        selected = library.selection()
+        prev = lib_paths.get(selected[0]) if selected else None
+        library.delete(*library.get_children())
+        lib_paths.clear()
+        if not output.get().strip():
+            return
+        folder = Path(output.get()).expanduser()
+        try:
+            files = sorted(folder.glob("*.mp3"), key=lambda p:p.name.casefold())
+            for idx, path in enumerate(files):
+                iid = str(idx)
+                lib_paths[iid] = path
+                library.insert("","end",iid=iid,values=(display_name(path),f"{path.stat().st_size/1_000_000:.2f} MB"))
+                if path == prev: library.selection_set(iid)
+            lib_count.set(str(len(files)) + " canciones")
+        except OSError as e:
+            lib_count.set(str(e))
+    ttk.Button(libbar,text="Refrescar",command=refresh_library).pack(side="right")
+    now = tk.StringVar(value="Selecciona una cancion de la biblioteca")
+    playback = ttk.Frame(frame,padding=(8,5))
+    playback.pack(fill="x",pady=(5,2))
+    ttk.Label(playback,text="REPRODUCTOR LOCAL",foreground=accent,font=("Segoe UI",9,"bold")).pack(anchor="w")
+    ttk.Label(playback,textvariable=now,font=("Segoe UI",12,"bold")).pack(anchor="w",pady=3)
+    controls = ttk.Frame(playback)
+    controls.pack(fill="x")
+    def selected_path():
+        selected = library.selection()
+        if tabs.select() == str(library_tab) and selected:
+            return lib_paths.get(selected[0])
+        selected = table.selection()
+        if selected:
+            url = table.set(selected[0],"link")
+            vid = core.parse_qs(core.urlsplit(url).query).get("v",[""])[0]
+            if vid:
+                return next((p for p in Path(output.get()).glob("*.mp3") if p.name.endswith("["+vid+"].mp3")),None)
+        if player.path: return player.path
+        if tabs.select() == str(library_tab) and lib_paths: return next(iter(lib_paths.values()))
+        if selected := library.selection(): return lib_paths.get(selected[0])
+        return None
+    def play_selected():
+        try:
+            path = selected_path()
+            if not path:
+                now.set("Selecciona un MP3 descargado")
+                return
+            if path == player.path and player.state in ("playing","paused"):
+                player.toggle()
+            else:
+                player.play(path)
+            now.set(display_name(path))
+        except Exception as e:
+            now.set("No se pudo reproducir: "+str(e))
+    def stop_play():
+        player.stop()
+        now.set("Reproduccion detenida")
+    playbutton = ttk.Button(controls,text="\u25b6 Reproducir",style="Accent.TButton",command=play_selected)
+    playbutton.pack(side="left",padx=(0,5))
+    ttk.Button(controls,text="\u25a0 Detener",command=stop_play).pack(side="left")
+    elapsed = tk.StringVar(value="0:00 / 0:00")
+    ttk.Label(controls,textvariable=elapsed).pack(side="right",padx=6)
+    ttk.Label(controls,text="Volumen").pack(side="left",padx=(12,3))
+    volume = ttk.Scale(controls,from_=0,to=1,command=player.set_volume,length=100)
+    volume.set(0.75)
+    volume.pack(side="left")
+    seek = ttk.Scale(playback,from_=0,to=1)
+    seek.pack(fill="x",pady=5)
+    dragging = [False]
+    def release_seek(event):
+        dragging[0] = False
+        try: player.seek(seek.get())
+        except Exception as e: now.set(str(e))
+    seek.bind("<ButtonPress-1>",lambda e:dragging.__setitem__(0,True))
+    seek.bind("<ButtonRelease-1>",release_seek)
+    def fmt(sec):
+        sec = max(0,int(sec))
+        return f"{sec//60}:{sec%60:02d}"
+    def tick():
+        if player.ended():
+            player.stop()
+            now.set("Reproduccion finalizada")
+        pos = player.position()
+        if not dragging[0]:
+            seek.configure(to=max(1,player.duration))
+            seek.set(pos)
+        elapsed.set(fmt(pos)+" / "+fmt(player.duration))
+        path = selected_path()
+        playbutton.configure(text="\u23f8 Pausar" if player.state=="playing" and path==player.path else "\u25b6 Reproducir")
+        root.after(200,tick)
+    library.bind("<Double-1>",lambda e:play_selected())
+    table.bind("<Double-1>",lambda e:play_selected())
+    tabs.bind("<<NotebookTabChanged>>",lambda e:refresh_library() if tabs.select()==str(library_tab) else None)
+    output.trace_add("write",lambda *_:refresh_library())
     info = tk.StringVar(value="Listo para comenzar")
     ttk.Label(frame,textvariable=info).pack(anchor="w",pady=(7,0))
     progress = ttk.Progressbar(frame,mode="determinate")
-    progress.pack(fill="x",pady=4)
-    logs = tk.Text(frame,height=7,bg="#12202c",fg="#dbe8ee",font=("Consolas",9),state="disabled",wrap="word")
-    logs.pack(fill="both",expand=True)
+    progress.pack(fill="x",pady=(2,2))
+    job = ttk.Progressbar(frame,mode="determinate",maximum=100)
+    job.pack(fill="x",pady=(0,3))
+    logs = tk.Text(frame,height=3,bg="#101927",fg="#dbe8ee",font=("Consolas",9),state="disabled",wrap="word")
+    logs.pack(fill="x",expand=False)
     events, stop = queue.Queue(), threading.Event()
-    active = {"thread":None,"process":None}
+    active = {"thread":None,"process":None,"row":None,"done":0}
     lock = threading.Lock()
     def proc(p):
         with lock:
@@ -105,7 +242,7 @@ def gui():
     def show_deps(result):
         for name, version in result.items():
             lbl = dep_labels[name]
-            lbl.configure(text=("\u2713 " if version else "\u2717 ") + name + ("  " + version[:24] if version else "  Falta"), fg="#18733c" if version else "#b42318")
+            lbl.configure(text=("\u2713 " if version else "\u2717 ") + name + ("  " + version[:24] if version else "  Falta"), fg=accent if version else "#ff8594")
         dep_info.set("Todas las herramientas responden" if all(result.values()) else "Faltan herramientas o no responden")
     def check_deps(update=False):
         if active["thread"] and active["thread"].is_alive():
@@ -140,9 +277,12 @@ def gui():
         folder = Path(output.get()).expanduser()
         stop.clear()
         table.delete(*table.get_children())
+        active["row"] = None
+        active["done"] = 0
+        job.configure(value=0)
         for i,url in enumerate(links):
-            table.insert("","end",iid=str(i),values=(url,"Pendiente"))
-        progress.configure(maximum=len(links),value=0)
+            table.insert("","end",iid=str(i),values=(url,"Pendiente","0%"))
+        progress.configure(maximum=100,value=0)
         startbutton.configure(state="disabled")
         updatebutton.configure(state="disabled")
         stopbutton.configure(state="normal")
@@ -157,7 +297,7 @@ def gui():
                 events.put(("done","Error: "+str(e)))
         active["thread"] = threading.Thread(target=work,daemon=True)
         active["thread"].start()
-    startbutton = ttk.Button(bar,text="Descargar MP3",command=start)
+    startbutton = ttk.Button(bar,text="Descargar MP3",command=start,style="Accent.TButton")
     startbutton.pack(side="left",padx=2)
     stopbutton = ttk.Button(bar,text="Cancelar",command=cancel,state="disabled")
     stopbutton.pack(side="left",padx=2)
@@ -170,13 +310,34 @@ def gui():
                 logs.insert("end",e[1]+"\n")
                 logs.see("end")
                 logs.configure(state="disabled")
+                match = re.search(r"\[download\]\s+([0-9.]+)%",e[1])
+                if match and active["row"] is not None:
+                    pct = min(100,float(match.group(1)))
+                    job.configure(value=pct)
+                    table.set(str(active["row"]),"pct",f"{pct:.0f}%")
+                elif "[ExtractAudio]" in e[1] and active["row"] is not None:
+                    table.set(str(active["row"]),"state","Convirtiendo")
             elif e[0]=="deps":
                 show_deps(e[1])
                 if e[2]: dep_info.set("Actualizacion incompleta: revisa el registro")
             elif e[0]=="status":
-                table.set(str(e[1]),"state",e[2])
-                if e[2] in ("Ya existe","Finalizado","Error","HTTP 403","Cancelado"):
-                    progress.configure(value=float(progress["value"])+1)
+                iid, state = str(e[1]), e[2]
+                table.set(iid,"state",state)
+                if state=="Descargando":
+                    active["row"]=iid
+                    job.configure(value=0)
+                    table.item(iid,tags=("busy",))
+                if state in ("Ya existe","Finalizado","Error","HTTP 403","Cancelado"):
+                    active["done"] += 1
+                    progress.configure(value=100*active["done"]/max(1,len(table.get_children())))
+                    active["row"]=None
+                    ok = state in ("Ya existe","Finalizado")
+                    table.item(iid,tags=("ok" if ok else "bad",))
+                    table.set(iid,"pct","100%" if ok else "-")
+                    job.configure(value=100 if ok else 0)
+                    if ok:
+                        refresh_library()
+                        if not table.selection(): table.selection_set(iid)
                 info.set(e[2])
             else:
                 info.set(e[1])
@@ -189,11 +350,17 @@ def gui():
             if not messagebox.askyesno("MusicAMO","Cancelar el trabajo y cerrar?"):
                 return
             cancel()
+        player.close()
         root.destroy()
     root.protocol("WM_DELETE_WINDOW",close)
     updatebutton.configure(command=lambda:check_deps(True))
     root.after(100,drain)
     root.after(150,check_deps)
+    root.after(200,tick)
+    refresh_library()
+    if lib_paths:
+        tabs.select(library_tab)
+        library.selection_set(next(iter(lib_paths)))
     root.mainloop()
 
 if __name__=="__main__":
@@ -203,9 +370,25 @@ if __name__=="__main__":
     parser.add_argument("--links",default=str(core.LINKS))
     parser.add_argument("--output",default=str(core.DEFAULT_OUTPUT))
     parser.add_argument("--self-test",action="store_true")
+    parser.add_argument("--player-test",action="store_true")
     args=parser.parse_args()
     if args.self_test:
         assert core.normalize("https://youtu.be/abcdefghijk")=="https://www.youtube.com/watch?v=abcdefghijk"
+        sys.exit(0)
+    if args.player_test:
+        os.environ["SDL_AUDIODRIVER"]="dummy"
+        import time
+        files=sorted(core.DEFAULT_OUTPUT.glob("*.mp3"))
+        assert files
+        p=Player()
+        try:
+            p.play(files[0]); time.sleep(.2)
+            assert p.mixer.music.get_busy() and p.position()>0
+            p.toggle(); assert p.state=="paused"
+            p.toggle(); assert p.state=="playing"
+            p.seek(10); assert p.position()>=10
+            p.stop(); assert not p.mixer.music.get_busy()
+        finally: p.close()
         sys.exit(0)
     if args.cli:
         sys.exit(cli(args))

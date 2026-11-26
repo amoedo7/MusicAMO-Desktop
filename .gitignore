@@ -6,3 +6,5 @@ dist/
 linksmusica.txt
 *.mp3
 *.part
+
+.builddeps/
