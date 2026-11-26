@@ -4,7 +4,7 @@ Aplicación independiente de DesarrollAMO para descargar y convertir a MP3 conte
 
 ## Windows 10/11 x64
 
-Descargá MusicAMO.exe desde Releases, abrilo y pegá un enlace por línea o importá linksmusica.txt. Elegí la carpeta MP3 y pulsá Descargar MP3. En el primer uso instala yt-dlp, FFmpeg/FFprobe y Deno en tu carpeta personal; requiere internet. Las descargas de herramientas se verifican con SHA256 publicado por GitHub. El ejecutable no está firmado digitalmente.
+Descargá MusicAMO.exe desde Releases, abrilo y pegá un enlace por línea o importá linksmusica.txt. Elegí la carpeta MP3 y pulsá Descargar MP3. En el primer uso instala yt-dlp, FFmpeg/FFprobe y Deno en tu carpeta personal; requiere internet. La biblioteca predeterminada se guarda en %LOCALAPPDATA%/MusicAMO/MP3 y la lista en %LOCALAPPDATA%/MusicAMO/linksmusica.txt. Las descargas de herramientas se verifican con SHA256 publicado por GitHub. El ejecutable no está firmado digitalmente.
 
 ## Linux/macOS/Termux (experimental)
 

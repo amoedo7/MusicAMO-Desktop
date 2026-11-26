@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs, quote
 
 VERSION = "1.0.0"
-ROOT = Path.home() / "Music" / "MusicAMO"
+ROOT = (Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "MusicAMO") if os.name == "nt" else Path.home() / "Music" / "MusicAMO"
 LINKS = ROOT / "linksmusica.txt"
 DEFAULT_OUTPUT = ROOT / "MP3"
 TOOLS = ROOT / "tools"
